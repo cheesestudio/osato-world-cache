@@ -1,0 +1,44 @@
+name: Final snapshot schedule renewal
+on:
+  schedule:
+    - cron: '27 4 * * 1'
+  workflow_dispatch:
+permissions:
+  actions: write
+concurrency: renew-once
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Hong Kong time, 12:27 on Dec 21 until 11:35 on Dec 22.
+      START: '2026-12-21T04:27:00Z'
+      CUTOFF: '2026-12-22T03:35:00Z'
+    steps:
+      - name: Renew the snapshot schedule once
+        run: |
+          workflows="repos/$GITHUB_REPOSITORY/actions/workflows"
+          snapshot="$workflows/snapshot.yml"
+          start=$(date -d "$START" +%s)
+          cutoff=$(date -d "$CUTOFF" +%s)
+          now=$(date +%s)
+          if (( now < start )); then
+            gh api "$snapshot" --jq .state
+            echo "Waiting for the final renewal window."
+            exit 0
+          fi
+          if (( now < cutoff )); then
+            helper_state=$(gh api "$workflows/renew-once.yml" --jq .state)
+            state=$(gh api "$snapshot" --jq .state)
+            if [[ "$helper_state" == active && "$state" == active ]] && (( $(date +%s) < cutoff )); then
+              gh api --method PUT "$snapshot/enable"
+              echo "Renewed the snapshot schedule."
+            fi
+          fi
+      - name: Stop the renewal helper even if the final renewal failed
+        if: always()
+        run: |
+          if (( $(date +%s) >= $(date -d "$START" +%s) )); then
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/renew-once.yml/disable"
+          fi
