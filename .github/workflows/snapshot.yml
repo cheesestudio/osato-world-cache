@@ -2,41 +2,17 @@ name: Refresh public world snapshots
 on:
   schedule:
     - cron: '3,18,33,48 * * * *'
-    - cron: '27 4 * * 1'
   workflow_dispatch:
-permissions: {}
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: world-cache
+  cancel-in-progress: false
 jobs:
-  keepalive:
-    if: github.event.schedule == '27 4 * * 1' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Renew the schedule without committing cache data
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/snapshot.yml"
-          # Respect a manual disable while this run was queued.
-          state=$(gh api "$workflow" --jq .state)
-          if [[ "$state" == "disabled_manually" ]]; then
-            echo "Workflow was manually disabled. Skipping renewal."
-            exit 0
-          fi
-          gh api --method PUT "$workflow/enable"
-          test "$(gh api "$workflow" --jq .state)" = active
-          echo "Snapshot schedule renewed."
   publish:
-    if: github.event.schedule != '27 4 * * 1'
-    permissions:
-      actions: read
-      contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      group: world-cache
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
